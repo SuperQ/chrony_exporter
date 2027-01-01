@@ -87,10 +87,6 @@ func main() {
 		"Chmod 0666 the receiving unix datagram socket",
 	).Default("false").BoolVar(&conf.ChmodSocket)
 
-	kingpin.Flag(
-		"collector.dns-lookups", "do reverse DNS lookups",
-	).Default("true").BoolVar(&conf.DNSLookups)
-
 	metricsPath := kingpin.Flag(
 		"web.telemetry-path",
 		"Path under which to expose metrics.",

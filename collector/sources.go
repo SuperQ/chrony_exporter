@@ -211,7 +211,7 @@ func (e Exporter) getSourcesMetrics(logger *slog.Logger, ch chan<- prometheus.Me
 			sourceName = refid
 		} else {
 			sourceAddress = r.IPAddr.String()
-			sourceName = e.dnsLookup(logger, r.IPAddr.ToNetIP())
+			sourceName = e.getSourceName(logger, client, r.IPAddr)
 		}
 
 		// Compute the reachability from the Reachability bits.

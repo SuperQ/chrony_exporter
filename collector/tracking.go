@@ -175,11 +175,21 @@ var (
 	}
 )
 
-func (e Exporter) trackingFormatName(logger *slog.Logger, tracking chrony.Tracking) string {
+func (e Exporter) trackingFormatName(logger *slog.Logger, client *chrony.Client, tracking chrony.Tracking) string {
 	if tracking.IPAddr == nil {
 		return chrony.RefidToString(tracking.RefID)
 	}
-	return e.dnsLookup(logger, tracking.IPAddr)
+
+	// Convert net.IP to chrony.IPAddr
+	var ipAddr chrony.IPAddr
+	ipAddr.IP = chrony.IPToBytes(tracking.IPAddr)
+	if tracking.IPAddr.To4() != nil {
+		ipAddr.Family = chrony.IPAddrInet4
+	} else {
+		ipAddr.Family = chrony.IPAddrInet6
+	}
+
+	return e.getSourceName(logger, client, &ipAddr)
 }
 
 func (e Exporter) getTrackingMetrics(logger *slog.Logger, ch chan<- prometheus.Metric, client *chrony.Client) error {
@@ -195,7 +205,7 @@ func (e Exporter) getTrackingMetrics(logger *slog.Logger, ch chan<- prometheus.M
 	}
 
 	trackingAddress := tracking.IPAddr.String()
-	trackingName := e.trackingFormatName(logger, tracking.Tracking)
+	trackingName := e.trackingFormatName(logger, client, tracking.Tracking)
 	if tracking.IPAddr == nil {
 		trackingAddress = trackingName
 	}

@@ -14,14 +14,12 @@
 package collector
 
 import (
-	"context"
+	"encoding/binary"
 	"fmt"
 	"log/slog"
 	"net"
 	"os"
 	"path"
-	"slices"
-	"sort"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -65,7 +63,6 @@ type Exporter struct {
 	collectClients     bool
 	collectAuthdata    bool
 	chmodSocket        bool
-	dnsLookups         bool
 
 	logger *slog.Logger
 }
@@ -88,8 +85,6 @@ type ChronyCollectorConfig struct {
 
 	// ChmodSocket will set the unix datagram socket to mode `0666` when true.
 	ChmodSocket bool
-	// DNSLookups will reverse resolve IP addresses to names when true.
-	DNSLookups bool
 
 	// CollectSources will configure the exporter to collect `chronyc sources`.
 	CollectSources bool
@@ -120,7 +115,6 @@ func NewExporter(conf ChronyCollectorConfig, logger *slog.Logger) Exporter {
 		collectClients:     conf.CollectClients,
 		collectAuthdata:    conf.CollectAuthdata,
 		chmodSocket:        conf.ChmodSocket,
-		dnsLookups:         conf.DNSLookups,
 
 		logger: logger,
 	}
@@ -233,23 +227,37 @@ func (e Exporter) Collect(ch chan<- prometheus.Metric) {
 	}
 }
 
-func (e Exporter) dnsLookup(logger *slog.Logger, address net.IP) string {
-	start := time.Now()
-	defer func() {
-		logger.Debug("DNS lookup took", "seconds", time.Since(start).Seconds())
-	}()
-	if !e.dnsLookups {
-		return address.String()
+// getSourceName returns the source name as configured in chrony.conf.
+// It uses the NTP_SOURCE_NAME command (what chronyc -N uses) to avoid
+// reverse DNS lookups. For reference clocks (IPAddrID family), it returns
+// the RefID. Falls back to IP address string on error.
+func (e Exporter) getSourceName(logger *slog.Logger, client *chrony.Client, ipAddr *chrony.IPAddr) string {
+	// For reference clocks (IPAddrID), return the RefID
+	if ipAddr.Family == chrony.IPAddrID {
+		if ip4 := ipAddr.ToNetIP().To4(); ip4 != nil {
+			return chrony.RefidToString(binary.BigEndian.Uint32(ip4))
+		}
+		return ipAddr.String()
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), e.timeout)
-	defer cancel()
-	names, err := net.DefaultResolver.LookupAddr(ctx, address.String())
-	if err != nil || len(names) < 1 {
-		return address.String()
+
+	// For NTP sources, query chronyd for the configured name
+	packet, err := client.Communicate(chrony.NewNTPSourceNamePacket(ipAddr))
+	if err != nil {
+		logger.Debug("Failed to get source name, falling back to IP", "address", ipAddr.String(), "err", err)
+		return ipAddr.String()
 	}
-	for i, name := range names {
-		names[i] = strings.TrimRight(name, ".")
+
+	sourceNameReply, ok := packet.(*chrony.ReplyNTPSourceName)
+	if !ok {
+		logger.Debug("Unexpected response type for source name", "address", ipAddr.String())
+		return ipAddr.String()
 	}
-	sort.Strings(names)
-	return strings.Join(slices.Compact(names), ",")
+
+	name := sourceNameReply.Name
+	if name == "" {
+		logger.Debug("Empty source name from chronyd, falling back to IP", "address", ipAddr.String())
+		return ipAddr.String()
+	}
+
+	return name
 }

@@ -141,7 +141,7 @@ func (e Exporter) getAuthdataMetrics(logger *slog.Logger, ch chan<- prometheus.M
 		}
 
 		sourceAddress := sourceData.IPAddr.String()
-		sourceName := e.dnsLookup(logger, sourceData.IPAddr.ToNetIP())
+		sourceName := e.getSourceName(logger, client, sourceData.IPAddr)
 		emitAuthdataMetrics(ch, sourceAddress, sourceName, &authData.AuthData)
 	}
 
