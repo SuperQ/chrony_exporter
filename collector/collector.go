@@ -15,6 +15,7 @@ package collector
 
 import (
 	"context"
+	"encoding/binary"
 	"fmt"
 	"log/slog"
 	"net"
@@ -66,6 +67,7 @@ type Exporter struct {
 	collectAuthdata    bool
 	chmodSocket        bool
 	dnsLookups         bool
+	sourceNames        bool
 
 	logger *slog.Logger
 }
@@ -90,6 +92,10 @@ type ChronyCollectorConfig struct {
 	ChmodSocket bool
 	// DNSLookups will reverse resolve IP addresses to names when true.
 	DNSLookups bool
+	// SourceNames will use the NTP_SOURCE_NAME command to get the name as
+	// configured in chrony.conf (same as chronyc -N). When false, DNSLookups
+	// controls whether reverse DNS is used.
+	SourceNames bool
 
 	// CollectSources will configure the exporter to collect `chronyc sources`.
 	CollectSources bool
@@ -121,6 +127,7 @@ func NewExporter(conf ChronyCollectorConfig, logger *slog.Logger) Exporter {
 		collectAuthdata:    conf.CollectAuthdata,
 		chmodSocket:        conf.ChmodSocket,
 		dnsLookups:         conf.DNSLookups,
+		sourceNames:        conf.SourceNames,
 
 		logger: logger,
 	}
@@ -252,4 +259,52 @@ func (e Exporter) dnsLookup(logger *slog.Logger, address net.IP) string {
 	}
 	sort.Strings(names)
 	return strings.Join(slices.Compact(names), ",")
+}
+
+// getSourceName returns the source name as configured in chrony.conf.
+// It uses the NTP_SOURCE_NAME command (what chronyc -N uses).
+// Falls back to IP address string on error.
+func (e Exporter) getSourceName(logger *slog.Logger, client *chrony.Client, ipAddr *chrony.IPAddr) string {
+	// For reference clocks (IPAddrID), return the RefID
+	if ipAddr.Family == chrony.IPAddrID {
+		if ip4 := ipAddr.ToNetIP().To4(); ip4 != nil {
+			return chrony.RefidToString(binary.BigEndian.Uint32(ip4))
+		}
+		return ipAddr.String()
+	}
+
+	// For NTP sources, query chronyd for the configured name
+	packet, err := client.Communicate(chrony.NewNTPSourceNamePacket(ipAddr))
+	if err != nil {
+		logger.Debug("Failed to get source name, falling back to IP", "address", ipAddr.String(), "err", err)
+		return ipAddr.String()
+	}
+
+	sourceNameReply, ok := packet.(*chrony.ReplyNTPSourceName)
+	if !ok {
+		logger.Debug("Unexpected response type for source name", "address", ipAddr.String())
+		return ipAddr.String()
+	}
+
+	name := sourceNameReply.Name
+	if name == "" {
+		logger.Debug("Empty source name from chronyd, falling back to IP", "address", ipAddr.String())
+		return ipAddr.String()
+	}
+
+	return name
+}
+
+// resolveSourceName returns the source label based on configuration:
+// - If SourceNames is true, use NTP_SOURCE_NAME (chrony.conf name)
+// - Else if DNSLookups is true, use reverse DNS (PTR)
+// - Else, use IP address string
+func (e Exporter) resolveSourceName(logger *slog.Logger, client *chrony.Client, ipAddr *chrony.IPAddr) string {
+	if e.sourceNames {
+		return e.getSourceName(logger, client, ipAddr)
+	}
+	if e.dnsLookups {
+		return e.dnsLookup(logger, ipAddr.ToNetIP())
+	}
+	return ipAddr.String()
 }

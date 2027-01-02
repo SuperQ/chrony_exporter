@@ -91,6 +91,10 @@ func main() {
 		"collector.dns-lookups", "do reverse DNS lookups",
 	).Default("true").BoolVar(&conf.DNSLookups)
 
+	kingpin.Flag(
+		"collector.source-names", "use source names from chrony.conf (chronyc -N)",
+	).Default("false").BoolVar(&conf.SourceNames)
+
 	metricsPath := kingpin.Flag(
 		"web.telemetry-path",
 		"Path under which to expose metrics.",

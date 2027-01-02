@@ -133,10 +133,10 @@ func (e Exporter) getSourcestatsMetrics(logger *slog.Logger, ch chan<- prometheu
 		sourceAddress := r.IPAddr.String()
 		sourceName := ""
 		if r.IPAddr.Family == chrony.IPAddrUnspec {
-			// If the chrony.IPAddr.Family is an IPAddrUnspec, the sourceName is the RefID
+			// RefID for unspecified addresses (pool sources)
 			sourceName = chrony.RefidToString(r.RefID)
 		} else {
-			sourceName = e.dnsLookup(logger, r.IPAddr.ToNetIP())
+			sourceName = e.resolveSourceName(logger, client, r.IPAddr)
 		}
 
 		ch <- sourcestatsNSamples.mustNewConstMetric(float64(r.NSamples), sourceAddress, sourceName)
