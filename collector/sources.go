@@ -26,6 +26,10 @@ import (
 
 const (
 	sourcesSubsystem = "sources"
+
+	// lastSampleNever is the (uint32)-1 sentinel chronyd uses for the age of
+	// the last sample of a source without samples, rendered as "-" by chronyc.
+	lastSampleNever uint32 = 0xFFFFFFFF
 )
 
 var (
@@ -218,7 +222,9 @@ func (e Exporter) getSourcesMetrics(logger *slog.Logger, ch chan<- prometheus.Me
 		lastReachRatio := float64(bits.OnesCount8(uint8(r.Reachability))) / 8.0
 		lastReachSuccess := uint8(r.Reachability) & 1
 
-		ch <- sourcesLastRx.mustNewConstMetric(float64(r.SinceSample), sourceAddress, sourceName)
+		if r.SinceSample != lastSampleNever {
+			ch <- sourcesLastRx.mustNewConstMetric(float64(r.SinceSample), sourceAddress, sourceName)
+		}
 		ch <- sourcesLastReachRatio.mustNewConstMetric(lastReachRatio, sourceAddress, sourceName)
 		ch <- sourcesLastReachSuccess.mustNewConstMetric(float64(lastReachSuccess), sourceAddress, sourceName)
 		ch <- sourcesLastSample.mustNewConstMetric(r.LatestMeas, sourceAddress, sourceName)
