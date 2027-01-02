@@ -72,6 +72,8 @@ Flags:
                                  Chmod 0666 the receiving unix datagram socket
       --[no-]collector.dns-lookups  
                                  do reverse DNS lookups
+      --[no-]collector.source-names  
+                                 use source names from chrony.conf (chronyc -N)
       --web.telemetry-path="/metrics"  
                                  Path under which to expose metrics.
       --[no-]web.systemd-socket  Use systemd socket activation listeners instead of port listeners (Linux only).
